@@ -600,7 +600,11 @@ async fn handle_release(
     };
 
     let _ = bot
-        .send_message(msg.chat.id, "⏳ Procesando pago Lightning...")
+        .send_message(
+            msg.chat.id,
+            "⏳ Validando invoice y procesando pago Lightning...\n_Esto puede tardar hasta 2 minutos en mainnet._"
+        )
+        .parse_mode(ParseMode::Markdown)
         .await;
 
     match escrow::release_funds(state, &full_id, user_id, winner_invoice).await {

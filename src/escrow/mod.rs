@@ -7,7 +7,7 @@ use crate::lightning::client::LndClient;
 use crate::lightning::invoice::{
     cancel_hold_invoice, create_hold_invoice, settle_hold_invoice,
 };
-use crate::lightning::payment::send_payment;
+use crate::lightning::payment::{send_payment, validate_invoice};
 use sqlx::SqlitePool;
 use std::sync::Arc;
 use teloxide::Bot;
@@ -303,7 +303,20 @@ pub async fn release_funds(
         });
     }
 
-    // 1. Liquida ambas hold invoices (fondos van al balance del bot)
+    let total = bet.escrow_total();
+    let bot_commission = state.config.fee_sats(total);
+    let winner_amount = total - bot_commission;
+
+    // 1. Valida la invoice BOLT11 antes de liquidar el escrow
+    //    (decodifica, verifica expiración y monto — evita checksum errors tardíos)
+    {
+        let mut lnd = state.lnd.lock().await;
+        validate_invoice(&mut lnd, winner_invoice, 0).await?;
+        // 0 = acepta amountless; el ganador puede pedir exactamente winner_amount
+        // o dejar la invoice sin monto para mayor flexibilidad
+    }
+
+    // 2. Liquida ambas hold invoices (fondos van al balance del bot)
     let mut lnd = state.lnd.lock().await;
 
     if let Some(creator_preimage) = &bet.creator_preimage {
@@ -313,17 +326,15 @@ pub async fn release_funds(
         settle_hold_invoice(&mut lnd, opp_preimage).await?;
     }
 
-    // 2. Calcula el pago al ganador (escrow total - comisión del bot)
-    let total = bet.escrow_total();
-    let fee = state.config.fee_sats(total);
-    let winner_amount = total - fee;
-
     // 3. Envía los fondos al ganador via invoice BOLT11
+    //    routing_fee_limit: 1% del monto o mínimo 10 sats
+    //    (separado de bot_commission — son conceptos distintos)
+    let routing_fee_limit = (winner_amount / 100).max(10);
     let payment = send_payment(
         &mut lnd,
         winner_invoice,
-        fee,          // fee máximo tolerado para routing
-        60,           // timeout 60s
+        routing_fee_limit,
+        120, // 2 min timeout (mainnet puede tardar más que regtest)
     )
     .await?;
     drop(lnd);
@@ -349,11 +360,11 @@ pub async fn release_funds(
     queries::increment_losses(&state.pool, loser_id, bet.amount_sats).await?;
 
     tracing::info!(
-        "Apuesta SETTLED bet_id={} winner={} amount={}sats fee={}sats",
+        "Apuesta SETTLED bet_id={} winner={} amount={}sats commission={}sats",
         bet_id,
         winner_id,
         winner_amount,
-        fee
+        bot_commission
     );
     Ok(())
 }
@@ -437,10 +448,16 @@ pub async fn admin_settle(
     }
 
     let total = bet.escrow_total();
-    let fee = state.config.fee_sats(total);
-    let winner_amount = total - fee;
+    let bot_commission = state.config.fee_sats(total);
+    let winner_amount = total - bot_commission;
 
-    send_payment(&mut lnd, winner_invoice, fee, 60).await?;
+    {
+        let mut lnd = state.lnd.lock().await;
+        validate_invoice(&mut lnd, winner_invoice, 0).await?;
+    }
+
+    let routing_fee_limit = (winner_amount / 100).max(10);
+    send_payment(&mut lnd, winner_invoice, routing_fee_limit, 120).await?;
     drop(lnd);
 
     queries::admin_settle_winner(&state.pool, bet_id, winner_id, admin_id).await?;

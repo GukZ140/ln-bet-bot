@@ -4,7 +4,7 @@
 /// 1. Si el ganador nos proporciona una invoice BOLT11  → `send_payment`
 /// 2. Si el ganador no tiene invoice disponible         → `keysend` (pago espontáneo)
 use crate::errors::{BotError, BotResult};
-use crate::lightning::client::{routerrpc, LndClient};
+use crate::lightning::client::{lnrpc, routerrpc, LndClient};
 use tokio_stream::StreamExt;
 
 #[derive(Debug)]
@@ -23,24 +23,84 @@ pub enum PaymentStatus {
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
+// Validación de invoice BOLT11 (decode antes de pagar)
+// ─────────────────────────────────────────────────────────────────────────────
+
+/// Decodifica y valida una invoice BOLT11 antes de pagar.
+///
+/// Verifica: formato válido, no expirada, monto coherente con lo esperado.
+/// Si expected_sats = 0 acepta cualquier monto (invoice amountless).
+pub async fn validate_invoice(
+    client: &mut LndClient,
+    payment_request: &str,
+    expected_sats: i64,
+) -> BotResult<i64> {
+    let decoded = client
+        .lightning
+        .decode_pay_req(lnrpc::PayReqString {
+            pay_req: payment_request.to_string(),
+        })
+        .await
+        .map_err(|s| BotError::InvalidInvoice {
+            reason: format!("LND no pudo decodificar la invoice: {}", s.message()),
+        })?
+        .into_inner();
+
+    // Verifica que no haya expirado
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_secs() as i64;
+    let expires_at = decoded.timestamp + decoded.expiry;
+    if expires_at < now {
+        return Err(BotError::InvoiceAlreadyExpired {
+            secs: now - expires_at,
+        });
+    }
+
+    // Verifica monto si la invoice no es amountless (num_satoshis > 0)
+    if decoded.num_satoshis > 0 && expected_sats > 0
+        && decoded.num_satoshis != expected_sats
+    {
+        return Err(BotError::InvoiceAmountMismatch {
+            expected: expected_sats,
+            got: decoded.num_satoshis,
+        });
+    }
+
+    tracing::info!(
+        "Invoice validada: {} sats dest={} expiry={}s",
+        decoded.num_satoshis,
+        &decoded.destination[..16],
+        decoded.expiry
+    );
+
+    Ok(decoded.num_satoshis)
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
 // Pago mediante invoice BOLT11
 // ─────────────────────────────────────────────────────────────────────────────
 
 /// Envía fondos al ganador usando su invoice BOLT11.
 ///
-/// Utiliza SendPaymentV2 que permite control de fee máximo y timeout.
+/// Utiliza SendPaymentV2 con MPP habilitado (multi-path payments)
+/// para maximizar la probabilidad de encontrar ruta — especialmente
+/// importante para apuestas grandes. El `routing_fee_limit_sats` es
+/// independiente de la comisión del bot.
 pub async fn send_payment(
     client: &mut LndClient,
     payment_request: &str,
-    max_fee_sats: i64,
+    routing_fee_limit_sats: i64,
     timeout_secs: i32,
 ) -> BotResult<PaymentResult> {
     let request = routerrpc::SendPaymentRequest {
         payment_request: payment_request.to_string(),
-        fee_limit_sat: max_fee_sats,
+        fee_limit_sat: routing_fee_limit_sats,
         timeout_seconds: timeout_secs,
-        // No intentar pagar más de una vez
-        max_parts: 1,
+        // MPP: permite dividir el pago en múltiples partes para mejor routing
+        // Ref: BOLT11 + tutorial "Learning Bitcoin from the Command Line" cap. 20
+        max_parts: 10,
         no_inflight_updates: false,
         ..Default::default()
     };

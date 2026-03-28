@@ -57,6 +57,15 @@ pub enum BotError {
     #[error("Disputa aún no disponible; el período de gracia termina en {remaining_secs}s")]
     DisputeNotYetAvailable { remaining_secs: i64 },
 
+    #[error("Invoice BOLT11 inválida: {reason}")]
+    InvalidInvoice { reason: String },
+
+    #[error("Invoice expirada (expiró hace {secs}s)")]
+    InvoiceAlreadyExpired { secs: i64 },
+
+    #[error("Invoice por monto incorrecto: esperado {expected} sats, tiene {got} sats")]
+    InvoiceAmountMismatch { expected: i64, got: i64 },
+
     // ── Telegram ───────────────────────────────────────────────────────────
     #[error("Error de Telegram: {0}")]
     Telegram(#[from] teloxide::RequestError),
