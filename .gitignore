@@ -1,0 +1,27 @@
+# Build
+/target/
+Cargo.lock
+
+# Secrets — NEVER commit these
+.env
+*.macaroon
+*.cert
+tls.cert
+
+# Database
+*.db
+*.db-shm
+*.db-wal
+
+# Logs
+*.log
+nohup.out
+
+# macOS
+.DS_Store
+.AppleDouble
+
+# Editor
+.idea/
+.vscode/
+*.swp
