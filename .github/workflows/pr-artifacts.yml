@@ -28,6 +28,19 @@ jobs:
         with:
           components: clippy, rustfmt
 
+      - name: Prepare sqlx database
+        # sqlx query! macros check queries at compile time against a database
+        # built from the migrations.
+        run: |
+          python3 - <<'PYEOF'
+          import glob, sqlite3
+          con = sqlite3.connect('/tmp/lnbet-ci.db')
+          for f in sorted(glob.glob('migrations/*.sql')):
+              con.executescript(open(f).read())
+          con.commit()
+          PYEOF
+          echo "DATABASE_URL=sqlite:///tmp/lnbet-ci.db" >> "$GITHUB_ENV"
+
       - name: Run verification checks
         id: checks
         shell: bash
