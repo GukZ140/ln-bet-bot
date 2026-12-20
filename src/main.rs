@@ -105,15 +105,13 @@ async fn main() -> anyhow::Result<()> {
                 }),
         )
         // Callbacks de botones inline (winner, rating)
-        .branch(
-            Update::filter_callback_query().endpoint({
+        .branch(Update::filter_callback_query().endpoint({
+            let state = state.clone();
+            move |bot: Bot, q: teloxide::types::CallbackQuery| {
                 let state = state.clone();
-                move |bot: Bot, q: teloxide::types::CallbackQuery| {
-                    let state = state.clone();
-                    async move { handle_callback_query(bot, q, state).await }
-                }
-            }),
-        );
+                async move { handle_callback_query(bot, q, state).await }
+            }
+        }));
 
     Dispatcher::builder(bot, handler)
         .enable_ctrlc_handler()

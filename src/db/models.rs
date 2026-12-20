@@ -193,8 +193,8 @@ pub struct UserStats {
     pub disputes_filed: i64,
     pub disputes_lost: i64,
     pub total_volume_sats: i64,
-    pub rating: f64,           // Promedio de valoraciones 0.0–5.0
-    pub total_reviews: i64,    // Número de valoraciones recibidas
+    pub rating: f64,        // Promedio de valoraciones 0.0–5.0
+    pub total_reviews: i64, // Número de valoraciones recibidas
     pub created_at: String,
     pub updated_at: String,
 }

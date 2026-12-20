@@ -17,9 +17,7 @@ pub async fn connect(database_url: &str) -> BotResult<SqlitePool> {
     sqlx::query("PRAGMA journal_mode=WAL")
         .execute(&pool)
         .await?;
-    sqlx::query("PRAGMA foreign_keys=ON")
-        .execute(&pool)
-        .await?;
+    sqlx::query("PRAGMA foreign_keys=ON").execute(&pool).await?;
 
     tracing::info!("Base de datos conectada y migraciones aplicadas");
     Ok(pool)

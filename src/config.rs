@@ -13,8 +13,8 @@ pub struct Config {
     pub lnd_macaroon_path: String,
 
     // Canal público de apuestas (opcional)
-    pub channel_id: Option<i64>,    // e.g. -1001234567890
-    pub bot_username: String,        // e.g. "ln_bet_bot" (sin @)
+    pub channel_id: Option<i64>, // e.g. -1001234567890
+    pub bot_username: String,    // e.g. "ln_bet_bot" (sin @)
 
     // Parámetros del bot
     pub bot_fee_percent: f64,
@@ -31,7 +31,11 @@ impl Config {
         let admin_ids = std::env::var("ADMIN_IDS")
             .context("ADMIN_IDS no definido")?
             .split(',')
-            .map(|s| s.trim().parse::<i64>().context("ADMIN_IDS debe ser lista de enteros"))
+            .map(|s| {
+                s.trim()
+                    .parse::<i64>()
+                    .context("ADMIN_IDS debe ser lista de enteros")
+            })
             .collect::<Result<HashSet<_>>>()?;
 
         Ok(Config {
@@ -41,10 +45,8 @@ impl Config {
             database_url: std::env::var("DATABASE_URL")
                 .unwrap_or_else(|_| "sqlite://./ln_bet_bot.db".to_string()),
 
-            lnd_address: std::env::var("LND_ADDRESS")
-                .context("LND_ADDRESS no definido")?,
-            lnd_cert_path: std::env::var("LND_CERT_PATH")
-                .context("LND_CERT_PATH no definido")?,
+            lnd_address: std::env::var("LND_ADDRESS").context("LND_ADDRESS no definido")?,
+            lnd_cert_path: std::env::var("LND_CERT_PATH").context("LND_CERT_PATH no definido")?,
             lnd_macaroon_path: std::env::var("LND_MACAROON_PATH")
                 .context("LND_MACAROON_PATH no definido")?,
 

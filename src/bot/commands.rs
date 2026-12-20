@@ -1,7 +1,10 @@
 use teloxide::utils::command::BotCommands;
 
 #[derive(BotCommands, Clone)]
-#[command(rename_rule = "lowercase", description = "Comandos del bot de apuestas P2P")]
+#[command(
+    rename_rule = "lowercase",
+    description = "Comandos del bot de apuestas P2P"
+)]
 pub enum Command {
     #[command(description = "Iniciar bot")]
     Start(String),
@@ -27,7 +30,9 @@ pub enum Command {
     #[command(description = "Declarar ganador: /winner <bet_id> <user_id>")]
     Winner(String),
 
-    #[command(description = "Liberar fondos al ganador (perdedor): /release <bet_id> <invoice_ganador>")]
+    #[command(
+        description = "Liberar fondos al ganador (perdedor): /release <bet_id> <invoice_ganador>"
+    )]
     Release(String),
 
     #[command(description = "Abrir disputa: /dispute <bet_id>")]
@@ -43,7 +48,9 @@ pub enum Command {
 #[derive(BotCommands, Clone)]
 #[command(rename_rule = "lowercase", description = "Comandos de administración")]
 pub enum AdminCommand {
-    #[command(description = "Resolver disputa: /settle_winner <bet_id> <user_id> <invoice_ganador>")]
+    #[command(
+        description = "Resolver disputa: /settle_winner <bet_id> <user_id> <invoice_ganador>"
+    )]
     SettleWinner(String),
 
     #[command(description = "Forzar cancelación: /force_cancel <bet_id>")]

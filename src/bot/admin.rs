@@ -85,7 +85,9 @@ async fn handle_settle_winner(
     {
         Some(id) => id,
         None => {
-            let _ = bot.send_message(msg.chat.id, "❌ Apuesta no encontrada.").await;
+            let _ = bot
+                .send_message(msg.chat.id, "❌ Apuesta no encontrada.")
+                .await;
             return;
         }
     };
@@ -148,7 +150,10 @@ async fn handle_force_cancel(
             let _ = bot
                 .send_message(
                     msg.chat.id,
-                    format!("✅ Apuesta `{}` cancelada y fondos devueltos.", &bet_id[..8.min(bet_id.len())]),
+                    format!(
+                        "✅ Apuesta `{}` cancelada y fondos devueltos.",
+                        &bet_id[..8.min(bet_id.len())]
+                    ),
                 )
                 .parse_mode(ParseMode::Markdown)
                 .await;
@@ -182,7 +187,7 @@ async fn handle_list_disputes(bot: &Bot, msg: &Message, state: &AppState) {
                     bet.dispute_filed_by
                         .map(|id| id.to_string())
                         .unwrap_or_default(),
-                    bet.dispute_filed_at.as_deref().unwrap_or("?")[..10].to_string()
+                    &bet.dispute_filed_at.as_deref().unwrap_or("?")[..10]
                 ));
             }
             text.push_str("\n`/settle_winner <id> <user_id> <invoice>`");
