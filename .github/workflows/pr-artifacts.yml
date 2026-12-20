@@ -1,0 +1,93 @@
+name: PR verification artifact
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+  pull-requests: write
+
+concurrency:
+  group: pr-artifacts-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out pull request head
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+
+      - name: Install protoc
+        run: sudo apt-get update && sudo apt-get install -y protobuf-compiler
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy, rustfmt
+
+      - name: Run verification checks
+        id: checks
+        shell: bash
+        run: |
+          set +e
+          mkdir -p /tmp/pr-artifact
+          overall=0
+          run_check() {
+            name="$1"; shift
+            echo "=== $name ==="
+            "$@" > "/tmp/pr-artifact/$name.log" 2>&1
+            code=$?
+            echo "$name=$code" >> /tmp/pr-artifact/results.env
+            if [ "$code" -ne 0 ]; then overall=1; fi
+            tail -n 20 "/tmp/pr-artifact/$name.log"
+          }
+          run_check fmt cargo fmt --check
+          run_check clippy cargo clippy --all-targets -- -D warnings
+          run_check test cargo test
+          echo "overall=$overall" >> "$GITHUB_OUTPUT"
+
+      - name: Publish verification artifact
+        if: always() && github.event.pull_request.head.repo.full_name == github.repository
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          OVERALL: ${{ steps.checks.outputs.overall }}
+        shell: bash
+        run: |
+          status_icon() { if [ "$1" = "0" ]; then echo "✅"; else echo "❌"; fi; }
+          source /tmp/pr-artifact/results.env
+          {
+            echo "# Verification report"
+            echo
+            echo "Commit: \`$HEAD_SHA\`"
+            echo
+            echo "| Check | Result |"
+            echo "|---|---|"
+            echo "| \`cargo fmt --check\` | $(status_icon "$fmt") |"
+            echo "| \`cargo clippy --all-targets -- -D warnings\` | $(status_icon "$clippy") |"
+            echo "| \`cargo test\` | $(status_icon "$test") |"
+            for name in fmt clippy test; do
+              echo
+              echo "## $name (last 60 lines)"
+              echo
+              echo '```text'
+              tail -n 60 "/tmp/pr-artifact/$name.log"
+              echo '```'
+            done
+          } > /tmp/pr-artifact/report.md
+          jq -n --rawfile body /tmp/pr-artifact/report.md \
+            --arg commit_oid "$HEAD_SHA" \
+            '{body: $body, type: "generic", commit_oid: $commit_oid}' \
+            > /tmp/pr-artifact/payload.json
+          gh api --method PUT \
+            -H "X-GitHub-Api-Version: 2026-03-10" \
+            "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER/artifacts/verification-report" \
+            --input /tmp/pr-artifact/payload.json
+
+      - name: Fail if verification failed
+        if: steps.checks.outputs.overall != '0'
+        run: exit 1
