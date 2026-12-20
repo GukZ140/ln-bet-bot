@@ -1,11 +1,11 @@
 use anyhow::{Context, Result};
+use http::Uri;
 use std::fs;
 use std::sync::Arc;
 use std::task::{Context as TaskContext, Poll};
 use tonic::metadata::MetadataValue;
 use tonic::service::interceptor::InterceptedService;
 use tonic::transport::Channel;
-use http::Uri;
 
 pub mod lnrpc {
     tonic::include_proto!("lnrpc");
@@ -90,14 +90,21 @@ fn make_rustls_config() -> rustls::ClientConfig {
 /// Esto permite usar connect_with_connector sin que tonic añada su propia
 /// capa TLS, evitando el problema de doble-TLS con LND.
 #[derive(Clone)]
-struct ForceTlsConnector(hyper_rustls::HttpsConnector<hyper_util::client::legacy::connect::HttpConnector>);
+struct ForceTlsConnector(
+    hyper_rustls::HttpsConnector<hyper_util::client::legacy::connect::HttpConnector>,
+);
 
 impl tower::Service<Uri> for ForceTlsConnector {
-    type Response = <hyper_rustls::HttpsConnector<hyper_util::client::legacy::connect::HttpConnector> as tower::Service<Uri>>::Response;
+    type Response = <hyper_rustls::HttpsConnector<
+        hyper_util::client::legacy::connect::HttpConnector,
+    > as tower::Service<Uri>>::Response;
     type Error = <hyper_rustls::HttpsConnector<hyper_util::client::legacy::connect::HttpConnector> as tower::Service<Uri>>::Error;
     type Future = <hyper_rustls::HttpsConnector<hyper_util::client::legacy::connect::HttpConnector> as tower::Service<Uri>>::Future;
 
-    fn poll_ready(&mut self, cx: &mut TaskContext<'_>) -> Poll<std::result::Result<(), Self::Error>> {
+    fn poll_ready(
+        &mut self,
+        cx: &mut TaskContext<'_>,
+    ) -> Poll<std::result::Result<(), Self::Error>> {
         self.0.poll_ready(cx)
     }
 
@@ -127,11 +134,7 @@ pub struct LndClient {
 }
 
 impl LndClient {
-    pub async fn connect(
-        lnd_address: &str,
-        _cert_path: &str,
-        macaroon_path: &str,
-    ) -> Result<Self> {
+    pub async fn connect(lnd_address: &str, _cert_path: &str, macaroon_path: &str) -> Result<Self> {
         let https_connector = hyper_rustls::HttpsConnectorBuilder::new()
             .with_tls_config(make_rustls_config())
             .https_or_http()
@@ -152,17 +155,21 @@ impl LndClient {
         let interceptor = MacaroonInterceptor { macaroon_hex };
 
         let lightning = lnrpc::lightning_client::LightningClient::with_interceptor(
-            channel.clone(), interceptor.clone(),
+            channel.clone(),
+            interceptor.clone(),
         );
         let invoices = invoicesrpc::invoices_client::InvoicesClient::with_interceptor(
-            channel.clone(), interceptor.clone(),
+            channel.clone(),
+            interceptor.clone(),
         );
-        let router = routerrpc::router_client::RouterClient::with_interceptor(
-            channel, interceptor,
-        );
+        let router = routerrpc::router_client::RouterClient::with_interceptor(channel, interceptor);
 
         tracing::info!("Conectado al nodo LND en {}", lnd_address);
-        Ok(Self { lightning, invoices, router })
+        Ok(Self {
+            lightning,
+            invoices,
+            router,
+        })
     }
 
     pub async fn health_check(&mut self) -> Result<String> {

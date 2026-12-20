@@ -17,8 +17,8 @@ pub async fn create_bet(
 ) -> BotResult<String> {
     let bet_id = Uuid::new_v4().to_string();
     let now = Utc::now().to_rfc3339();
-    let expires_at = (Utc::now() + chrono::Duration::seconds(invoice_expiry_secs as i64))
-        .to_rfc3339();
+    let expires_at =
+        (Utc::now() + chrono::Duration::seconds(invoice_expiry_secs as i64)).to_rfc3339();
 
     sqlx::query!(
         r#"
@@ -39,14 +39,12 @@ pub async fn create_bet(
 }
 
 pub async fn get_bet(pool: &SqlitePool, bet_id: &str) -> BotResult<Bet> {
-    sqlx::query_as!(
-        Bet,
-        "SELECT * FROM bets WHERE id = ?1",
-        bet_id
-    )
-    .fetch_optional(pool)
-    .await?
-    .ok_or_else(|| BotError::BetNotFound { bet_id: bet_id.to_string() })
+    sqlx::query_as!(Bet, "SELECT * FROM bets WHERE id = ?1", bet_id)
+        .fetch_optional(pool)
+        .await?
+        .ok_or_else(|| BotError::BetNotFound {
+            bet_id: bet_id.to_string(),
+        })
 }
 
 pub async fn get_active_bets_for_user(pool: &SqlitePool, user_id: i64) -> BotResult<Vec<Bet>> {
@@ -228,11 +226,7 @@ pub async fn mark_as_settled(pool: &SqlitePool, bet_id: &str) -> BotResult<()> {
 }
 
 /// Abre una disputa
-pub async fn open_dispute(
-    pool: &SqlitePool,
-    bet_id: &str,
-    filed_by: i64,
-) -> BotResult<()> {
+pub async fn open_dispute(pool: &SqlitePool, bet_id: &str, filed_by: i64) -> BotResult<()> {
     let now = Utc::now().to_rfc3339();
     sqlx::query!(
         r#"
@@ -473,11 +467,7 @@ pub async fn add_rating(pool: &SqlitePool, user_id: i64, score: f64) -> BotResul
 }
 
 /// Guarda el ID del mensaje del canal público para poder borrarlo después
-pub async fn set_channel_message_id(
-    pool: &SqlitePool,
-    bet_id: &str,
-    msg_id: i64,
-) -> BotResult<()> {
+pub async fn set_channel_message_id(pool: &SqlitePool, bet_id: &str, msg_id: i64) -> BotResult<()> {
     sqlx::query!(
         "UPDATE bets SET channel_message_id = ?1 WHERE id = ?2",
         msg_id,

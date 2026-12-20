@@ -118,7 +118,7 @@ pub async fn get_invoice_state(
         .lightning
         .lookup_invoice(request)
         .await
-        .map_err(|status| BotError::LndGrpc(status))?
+        .map_err(BotError::LndGrpc)?
         .into_inner();
 
     // Estado numérico definido en el proto de LND:
@@ -143,15 +143,13 @@ pub async fn wait_for_invoice_accepted(
     let hash_bytes = hex::decode(payment_hash_hex)
         .map_err(|e| anyhow::anyhow!("payment_hash hex inválido: {}", e))?;
 
-    let request = invoicesrpc::SubscribeSingleInvoiceRequest {
-        r_hash: hash_bytes,
-    };
+    let request = invoicesrpc::SubscribeSingleInvoiceRequest { r_hash: hash_bytes };
 
     let mut stream = client
         .invoices
         .subscribe_single_invoice(request)
         .await
-        .map_err(|s| BotError::LndGrpc(s))?
+        .map_err(BotError::LndGrpc)?
         .into_inner();
 
     while let Some(invoice_update) = stream.next().await {
@@ -165,18 +163,12 @@ pub async fn wait_for_invoice_accepted(
                 match inv.state {
                     3 => {
                         // ACCEPTED — fondos retenidos en escrow
-                        tracing::info!(
-                            "Hold invoice ACCEPTED: hash={}",
-                            payment_hash_hex
-                        );
+                        tracing::info!("Hold invoice ACCEPTED: hash={}", payment_hash_hex);
                         return Ok(InvoiceState::Accepted);
                     }
                     2 => {
                         // CANCELLED — expiró o fue cancelada
-                        tracing::warn!(
-                            "Hold invoice CANCELLED: hash={}",
-                            payment_hash_hex
-                        );
+                        tracing::warn!("Hold invoice CANCELLED: hash={}", payment_hash_hex);
                         return Ok(InvoiceState::Cancelled);
                     }
                     1 => {
@@ -204,12 +196,9 @@ pub async fn wait_for_invoice_accepted(
 ///
 /// Esto transfiere los fondos retenidos al balance del nodo del bot,
 /// desde donde se enviarán al ganador.
-pub async fn settle_hold_invoice(
-    client: &mut LndClient,
-    preimage_hex: &str,
-) -> BotResult<()> {
-    let preimage_bytes = hex::decode(preimage_hex)
-        .map_err(|e| anyhow::anyhow!("preimage hex inválido: {}", e))?;
+pub async fn settle_hold_invoice(client: &mut LndClient, preimage_hex: &str) -> BotResult<()> {
+    let preimage_bytes =
+        hex::decode(preimage_hex).map_err(|e| anyhow::anyhow!("preimage hex inválido: {}", e))?;
 
     client
         .invoices
@@ -229,10 +218,7 @@ pub async fn settle_hold_invoice(
 /// Cancela una hold invoice (devuelve los fondos al pagador).
 ///
 /// Se usa en caso de cancelación de apuesta o expiración.
-pub async fn cancel_hold_invoice(
-    client: &mut LndClient,
-    payment_hash_hex: &str,
-) -> BotResult<()> {
+pub async fn cancel_hold_invoice(client: &mut LndClient, payment_hash_hex: &str) -> BotResult<()> {
     let hash_bytes = hex::decode(payment_hash_hex)
         .map_err(|e| anyhow::anyhow!("payment_hash hex inválido: {}", e))?;
 

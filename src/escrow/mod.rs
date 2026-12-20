@@ -4,15 +4,13 @@ use crate::db::models::BetStatus;
 use crate::db::queries;
 use crate::errors::{BotError, BotResult};
 use crate::lightning::client::LndClient;
-use crate::lightning::invoice::{
-    cancel_hold_invoice, create_hold_invoice, settle_hold_invoice,
-};
+use crate::lightning::invoice::{cancel_hold_invoice, create_hold_invoice, settle_hold_invoice};
 use crate::lightning::payment::{send_payment, validate_invoice};
 use sqlx::SqlitePool;
 use std::sync::Arc;
-use teloxide::Bot;
 use teloxide::prelude::Requester;
 use teloxide::types::{ChatId, MessageId};
+use teloxide::Bot;
 use tokio::sync::Mutex;
 
 /// Estado compartido del bot (thread-safe)
@@ -32,7 +30,7 @@ pub struct NewBetResult {
     pub bet_id: String,
     pub invoice: String,
     pub payment_hash: String,
-    pub preimage: String,   // secreto para liquidar la hold invoice
+    pub preimage: String, // secreto para liquidar la hold invoice
     pub amount_sats: i64,
 }
 
@@ -64,13 +62,8 @@ pub async fn initiate_bet(
     // Genera la hold invoice en LND
     let memo = format!("Apuesta #{} - Depósito creador", &bet_id[..8]);
     let mut lnd = state.lnd.lock().await;
-    let hold = create_hold_invoice(
-        &mut lnd,
-        amount_sats,
-        &memo,
-        config.invoice_expiry_secs,
-    )
-    .await?;
+    let hold =
+        create_hold_invoice(&mut lnd, amount_sats, &memo, config.invoice_expiry_secs).await?;
     drop(lnd);
 
     // Guarda el invoice y hash en la DB
@@ -113,11 +106,7 @@ pub async fn initiate_bet(
 // Paso 2: Se confirma el depósito del creador (invoice ACCEPTED en LND)
 // ─────────────────────────────────────────────────────────────────────────────
 
-pub async fn on_creator_deposited(
-    state: &AppState,
-    bet_id: &str,
-    preimage: &str,
-) -> BotResult<()> {
+pub async fn on_creator_deposited(state: &AppState, bet_id: &str, preimage: &str) -> BotResult<()> {
     queries::confirm_creator_deposit(&state.pool, bet_id, preimage).await?;
 
     tracing::info!("Creador depositó para bet_id={}", bet_id);
@@ -137,8 +126,13 @@ pub async fn accept_bet(
 
     // Validaciones
     // Si ya tiene oponente (doble-click en botón del canal), error claro
-    if matches!(bet.status(), BetStatus::PendingOppDeposit | BetStatus::Active) {
-        return Err(BotError::BetAlreadyTaken { bet_id: bet_id.to_string() });
+    if matches!(
+        bet.status(),
+        BetStatus::PendingOppDeposit | BetStatus::Active
+    ) {
+        return Err(BotError::BetAlreadyTaken {
+            bet_id: bet_id.to_string(),
+        });
     }
     if bet.status() != BetStatus::PendingOpponent {
         return Err(BotError::InvalidStateTransition {
@@ -152,7 +146,9 @@ pub async fn accept_bet(
     }
     if let Some(existing) = bet.opponent_id {
         if existing != opponent_id {
-            return Err(BotError::BetAlreadyTaken { bet_id: bet_id.to_string() });
+            return Err(BotError::BetAlreadyTaken {
+                bet_id: bet_id.to_string(),
+            });
         }
     }
 
@@ -213,7 +209,10 @@ pub async fn on_opponent_deposited(
     preimage: &str,
 ) -> BotResult<()> {
     queries::confirm_opponent_deposit(&state.pool, bet_id, preimage).await?;
-    tracing::info!("Apuesta ACTIVA bet_id={} — ambos depósitos confirmados", bet_id);
+    tracing::info!(
+        "Apuesta ACTIVA bet_id={} — ambos depósitos confirmados",
+        bet_id
+    );
     Ok(())
 }
 
@@ -230,8 +229,7 @@ pub async fn declare_winner(
     let bet = queries::get_bet(&state.pool, bet_id).await?;
 
     // Solo participantes o admin pueden declarar ganador
-    let is_participant = bet.creator_id == declared_by
-        || bet.opponent_id == Some(declared_by);
+    let is_participant = bet.creator_id == declared_by || bet.opponent_id == Some(declared_by);
     let is_admin = state.config.is_admin(declared_by);
 
     if !is_participant && !is_admin {
@@ -287,7 +285,9 @@ pub async fn release_funds(
         });
     }
 
-    let winner_id = bet.winner_id.ok_or_else(|| anyhow::anyhow!("Sin winner_id"))?;
+    let winner_id = bet
+        .winner_id
+        .ok_or_else(|| anyhow::anyhow!("Sin winner_id"))?;
 
     // Verificar que quien llama es el perdedor
     let loser_id = if bet.creator_id == winner_id {
@@ -373,11 +373,7 @@ pub async fn release_funds(
 // Paso 7: /dispute — El ganador abre disputa si el perdedor no libera
 // ─────────────────────────────────────────────────────────────────────────────
 
-pub async fn open_dispute(
-    state: &AppState,
-    bet_id: &str,
-    filed_by: i64,
-) -> BotResult<()> {
+pub async fn open_dispute(state: &AppState, bet_id: &str, filed_by: i64) -> BotResult<()> {
     let bet = queries::get_bet(&state.pool, bet_id).await?;
 
     if bet.status() != BetStatus::PendingRelease {
@@ -404,11 +400,7 @@ pub async fn open_dispute(
 
     queries::open_dispute(&state.pool, bet_id, filed_by).await?;
 
-    tracing::info!(
-        "Disputa abierta bet_id={} by={}",
-        bet_id,
-        filed_by
-    );
+    tracing::info!("Disputa abierta bet_id={} by={}", bet_id, filed_by);
     Ok(())
 }
 
@@ -468,7 +460,10 @@ pub async fn admin_settle(
         admin_id,
         Some(bet_id),
         "settle_winner",
-        Some(&format!("winner_id={} amount={}sats", winner_id, winner_amount)),
+        Some(&format!(
+            "winner_id={} amount={}sats",
+            winner_id, winner_amount
+        )),
     )
     .await?;
 
@@ -485,11 +480,7 @@ pub async fn admin_settle(
 // Cancelación: devuelve fondos (cancela hold invoices)
 // ─────────────────────────────────────────────────────────────────────────────
 
-pub async fn cancel_and_refund(
-    state: &AppState,
-    bet_id: &str,
-    cancelled_by: i64,
-) -> BotResult<()> {
+pub async fn cancel_and_refund(state: &AppState, bet_id: &str, cancelled_by: i64) -> BotResult<()> {
     let bet = queries::get_bet(&state.pool, bet_id).await?;
 
     // Solo el creador (antes de tener oponente) o admin puede cancelar

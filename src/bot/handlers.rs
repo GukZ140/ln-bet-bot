@@ -1,9 +1,7 @@
 use crate::bot::commands::Command;
 use crate::escrow::{self, AppState};
 use teloxide::prelude::*;
-use teloxide::types::{
-    ChatId, InlineKeyboardButton, InlineKeyboardMarkup, MessageId, ParseMode,
-};
+use teloxide::types::{ChatId, InlineKeyboardButton, InlineKeyboardMarkup, MessageId, ParseMode};
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Dispatcher principal
@@ -23,12 +21,7 @@ pub async fn handle_command(
     let username = user.username.clone();
 
     // Upsert de estadísticas del usuario
-    let _ = crate::db::queries::upsert_user_stats(
-        &state.pool,
-        user_id,
-        username.as_deref(),
-    )
-    .await;
+    let _ = crate::db::queries::upsert_user_stats(&state.pool, user_id, username.as_deref()).await;
 
     match cmd {
         Command::Start(args) => {
@@ -113,13 +106,7 @@ pub async fn handle_command(
 // Handlers individuales
 // ─────────────────────────────────────────────────────────────────────────────
 
-async fn handle_bet(
-    bot: &Bot,
-    msg: &Message,
-    state: &AppState,
-    user_id: i64,
-    args: &str,
-) {
+async fn handle_bet(bot: &Bot, msg: &Message, state: &AppState, user_id: i64, args: &str) {
     let parts: Vec<&str> = args.splitn(2, ' ').collect();
     if parts.len() < 2 {
         let _ = bot
@@ -133,7 +120,10 @@ async fn handle_bet(
         Ok(a) => a,
         Err(_) => {
             let _ = bot
-                .send_message(msg.chat.id, "❌ El monto debe ser un número entero de satoshis")
+                .send_message(
+                    msg.chat.id,
+                    "❌ El monto debe ser un número entero de satoshis",
+                )
                 .await;
             return;
         }
@@ -170,7 +160,8 @@ async fn handle_bet(
             let chat_id = msg.chat.id;
 
             tokio::spawn(async move {
-                monitor_creator_deposit(bot_clone, chat_id, state_clone, bet_id, hash, preimage).await;
+                monitor_creator_deposit(bot_clone, chat_id, state_clone, bet_id, hash, preimage)
+                    .await;
             });
         }
         Err(e) => {
@@ -257,13 +248,7 @@ async fn handle_open(bot: &Bot, msg: &Message, state: &AppState) {
     }
 }
 
-async fn handle_accept(
-    bot: &Bot,
-    msg: &Message,
-    state: &AppState,
-    user_id: i64,
-    bet_id: &str,
-) {
+async fn handle_accept(bot: &Bot, msg: &Message, state: &AppState, user_id: i64, bet_id: &str) {
     // Resuelve el ID corto a ID completo si se proporcionó prefijo
     let full_id = match resolve_bet_id(&state.pool, bet_id).await {
         Some(id) => id,
@@ -312,15 +297,19 @@ async fn handle_accept(
 
             tokio::spawn(async move {
                 monitor_opponent_deposit(
-                    bot_clone, chat_id, state_clone, bet_id_clone, hash, preimage, user_id,
+                    bot_clone,
+                    chat_id,
+                    state_clone,
+                    bet_id_clone,
+                    hash,
+                    preimage,
+                    user_id,
                 )
                 .await;
             });
         }
         Err(e) => {
-            let _ = bot
-                .send_message(msg.chat.id, format!("❌ {}", e))
-                .await;
+            let _ = bot.send_message(msg.chat.id, format!("❌ {}", e)).await;
         }
     }
 }
@@ -345,7 +334,10 @@ async fn monitor_opponent_deposit(
             // Obtiene el bet para notificar al creador
             let bet = crate::db::queries::get_bet(&state.pool, &bet_id).await.ok();
             let creator_id = bet.as_ref().map(|b| b.creator_id);
-            let description = bet.as_ref().map(|b| b.description.clone()).unwrap_or_default();
+            let description = bet
+                .as_ref()
+                .map(|b| b.description.clone())
+                .unwrap_or_default();
 
             // Botones inline para declarar ganador
             let keyboard = winner_buttons(&bet_id);
@@ -389,7 +381,10 @@ async fn monitor_opponent_deposit(
             drop(lnd);
             let _ = escrow::cancel_and_refund(&state, &bet_id, opponent_id).await;
             let _ = bot
-                .send_message(chat_id, "⏰ Invoice expirada. Apuesta cancelada, depósitos devueltos.")
+                .send_message(
+                    chat_id,
+                    "⏰ Invoice expirada. Apuesta cancelada, depósitos devueltos.",
+                )
                 .await;
         }
         Err(e) => tracing::error!("Error monitoreando oponente: {}", e),
@@ -401,7 +396,9 @@ async fn handle_status(bot: &Bot, msg: &Message, state: &AppState, bet_id: &str)
     let full_id = match resolve_bet_id(&state.pool, bet_id).await {
         Some(id) => id,
         None => {
-            let _ = bot.send_message(msg.chat.id, "❌ Apuesta no encontrada.").await;
+            let _ = bot
+                .send_message(msg.chat.id, "❌ Apuesta no encontrada.")
+                .await;
             return;
         }
     };
@@ -507,20 +504,27 @@ async fn handle_declare_winner(
     let full_id = match resolve_bet_id(&state.pool, bet_id).await {
         Some(id) => id,
         None => {
-            let _ = bot.send_message(msg.chat.id, "❌ Apuesta no encontrada.").await;
+            let _ = bot
+                .send_message(msg.chat.id, "❌ Apuesta no encontrada.")
+                .await;
             return;
         }
     };
 
     match escrow::declare_winner(state, &full_id, winner_id, user_id).await {
         Ok(()) => {
-            let bet = crate::db::queries::get_bet(&state.pool, &full_id).await.ok();
+            let bet = crate::db::queries::get_bet(&state.pool, &full_id)
+                .await
+                .ok();
             let grace_h = state.config.dispute_grace_period_secs / 3600;
 
             // Determina quién es el perdedor
             let loser_id = bet.as_ref().and_then(|b| {
-                if b.creator_id == winner_id { b.opponent_id }
-                else { Some(b.creator_id) }
+                if b.creator_id == winner_id {
+                    b.opponent_id
+                } else {
+                    Some(b.creator_id)
+                }
             });
 
             // Confirma al declarante
@@ -530,8 +534,7 @@ async fn handle_declare_winner(
                     format!(
                         "🏆 *Ganador declarado*: {}\n\n\
                         El perdedor tiene {} horas para liberar los fondos\\.",
-                        winner_id,
-                        grace_h
+                        winner_id, grace_h
                     ),
                 )
                 .parse_mode(ParseMode::MarkdownV2)
@@ -569,13 +572,7 @@ async fn handle_declare_winner(
     }
 }
 
-async fn handle_release(
-    bot: &Bot,
-    msg: &Message,
-    state: &AppState,
-    user_id: i64,
-    args: &str,
-) {
+async fn handle_release(bot: &Bot, msg: &Message, state: &AppState, user_id: i64, args: &str) {
     let parts: Vec<&str> = args.splitn(2, ' ').collect();
     if parts.len() < 2 {
         let _ = bot
@@ -594,7 +591,9 @@ async fn handle_release(
     let full_id = match resolve_bet_id(&state.pool, bet_id).await {
         Some(id) => id,
         None => {
-            let _ = bot.send_message(msg.chat.id, "❌ Apuesta no encontrada.").await;
+            let _ = bot
+                .send_message(msg.chat.id, "❌ Apuesta no encontrada.")
+                .await;
             return;
         }
     };
@@ -609,10 +608,16 @@ async fn handle_release(
 
     match escrow::release_funds(state, &full_id, user_id, winner_invoice).await {
         Ok(()) => {
-            let bet = crate::db::queries::get_bet(&state.pool, &full_id).await.ok();
+            let bet = crate::db::queries::get_bet(&state.pool, &full_id)
+                .await
+                .ok();
             let winner_id = bet.as_ref().and_then(|b| b.winner_id).unwrap_or(0);
             let loser_id = bet.as_ref().and_then(|b| {
-                if b.creator_id == winner_id { b.opponent_id } else { Some(b.creator_id) }
+                if b.creator_id == winner_id {
+                    b.opponent_id
+                } else {
+                    Some(b.creator_id)
+                }
             });
 
             let _ = bot
@@ -629,9 +634,9 @@ async fn handle_release(
                 .await;
 
             // Pide rating a ambos participantes
-            send_rating_request(&bot, ChatId(winner_id), &full_id, user_id).await;
+            send_rating_request(bot, ChatId(winner_id), &full_id, user_id).await;
             if let Some(lid) = loser_id {
-                send_rating_request(&bot, ChatId(lid), &full_id, winner_id).await;
+                send_rating_request(bot, ChatId(lid), &full_id, winner_id).await;
             }
         }
         Err(e) => {
@@ -640,17 +645,13 @@ async fn handle_release(
     }
 }
 
-async fn handle_dispute(
-    bot: &Bot,
-    msg: &Message,
-    state: &AppState,
-    user_id: i64,
-    bet_id: &str,
-) {
+async fn handle_dispute(bot: &Bot, msg: &Message, state: &AppState, user_id: i64, bet_id: &str) {
     let full_id = match resolve_bet_id(&state.pool, bet_id).await {
         Some(id) => id,
         None => {
-            let _ = bot.send_message(msg.chat.id, "❌ Apuesta no encontrada.").await;
+            let _ = bot
+                .send_message(msg.chat.id, "❌ Apuesta no encontrada.")
+                .await;
             return;
         }
     };
@@ -676,17 +677,13 @@ async fn handle_dispute(
     }
 }
 
-async fn handle_cancel(
-    bot: &Bot,
-    msg: &Message,
-    state: &AppState,
-    user_id: i64,
-    bet_id: &str,
-) {
+async fn handle_cancel(bot: &Bot, msg: &Message, state: &AppState, user_id: i64, bet_id: &str) {
     let full_id = match resolve_bet_id(&state.pool, bet_id).await {
         Some(id) => id,
         None => {
-            let _ = bot.send_message(msg.chat.id, "❌ Apuesta no encontrada.").await;
+            let _ = bot
+                .send_message(msg.chat.id, "❌ Apuesta no encontrada.")
+                .await;
             return;
         }
     };
@@ -748,7 +745,10 @@ async fn handle_stats(bot: &Bot, msg: &Message, state: &AppState, user_id: i64) 
         }
         Ok(None) => {
             let _ = bot
-                .send_message(msg.chat.id, "📭 Sin estadísticas aún. ¡Crea tu primera apuesta!")
+                .send_message(
+                    msg.chat.id,
+                    "📭 Sin estadísticas aún. ¡Crea tu primera apuesta!",
+                )
                 .await;
         }
         Err(e) => {
@@ -810,10 +810,7 @@ pub async fn post_bet_to_channel(bot: &Bot, state: &AppState, bet_id: &str) {
         .flatten();
 
     let rep_str = match creator_rep {
-        Some(s) if s.wins + s.losses > 0 => format!(
-            " • 🏆 {}V / {}D",
-            s.wins, s.losses
-        ),
+        Some(s) if s.wins + s.losses > 0 => format!(" • 🏆 {}V / {}D", s.wins, s.losses),
         _ => String::new(),
     };
 
@@ -853,7 +850,11 @@ pub async fn post_bet_to_channel(bot: &Bot, state: &AppState, bet_id: &str) {
             // Guarda el message_id para poder borrarlo después
             let msg_id = sent_msg.id.0 as i64;
             let _ = crate::db::queries::set_channel_message_id(&state.pool, bet_id, msg_id).await;
-            tracing::info!("Apuesta {} publicada en canal (msg_id={})", &bet_id[..8], msg_id);
+            tracing::info!(
+                "Apuesta {} publicada en canal (msg_id={})",
+                &bet_id[..8],
+                msg_id
+            );
         }
         Err(e) => {
             tracing::error!("Error publicando en canal: {}", e);
@@ -920,7 +921,10 @@ async fn handle_winner_callback(
         "self" => user_id,
         "other" => {
             if bet.creator_id == user_id {
-                match bet.opponent_id { Some(id) => id, None => return }
+                match bet.opponent_id {
+                    Some(id) => id,
+                    None => return,
+                }
             } else {
                 bet.creator_id
             }
@@ -941,7 +945,11 @@ async fn handle_winner_callback(
             let _ = bot
                 .send_message(
                     chat_id,
-                    format!("🏆 Declaraste que ganó {} en apuesta `{}`\\.", winner_id, &full_id[..8]),
+                    format!(
+                        "🏆 Declaraste que ganó {} en apuesta `{}`\\.",
+                        winner_id,
+                        &full_id[..8]
+                    ),
                 )
                 .parse_mode(ParseMode::MarkdownV2)
                 .await;
@@ -983,17 +991,25 @@ async fn handle_rate_callback(
     _user_id: i64,
     _bet_id_prefix: &str,
     score_str: &str,
-    ) {
-    let score: f64 = match score_str.parse() {
+) {
+    let _score: f64 = match score_str.parse() {
         Ok(s) if (1.0..=5.0).contains(&s) => s,
         _ => return,
     };
 
     // El target_user_id está en el score_str como "SCORE_TARGETID"
     let parts: Vec<&str> = score_str.splitn(2, '_').collect();
-    if parts.len() != 2 { return; }
-    let score: f64 = match parts[0].parse() { Ok(s) => s, Err(_) => return };
-    let target_id: i64 = match parts[1].parse() { Ok(id) => id, Err(_) => return };
+    if parts.len() != 2 {
+        return;
+    }
+    let score: f64 = match parts[0].parse() {
+        Ok(s) => s,
+        Err(_) => return,
+    };
+    let target_id: i64 = match parts[1].parse() {
+        Ok(id) => id,
+        Err(_) => return,
+    };
 
     match crate::db::queries::add_rating(&state.pool, target_id, score).await {
         Ok(()) => {

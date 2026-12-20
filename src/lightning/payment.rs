@@ -59,9 +59,7 @@ pub async fn validate_invoice(
     }
 
     // Verifica monto si la invoice no es amountless (num_satoshis > 0)
-    if decoded.num_satoshis > 0 && expected_sats > 0
-        && decoded.num_satoshis != expected_sats
-    {
+    if decoded.num_satoshis > 0 && expected_sats > 0 && decoded.num_satoshis != expected_sats {
         return Err(BotError::InvoiceAmountMismatch {
             expected: expected_sats,
             got: decoded.num_satoshis,
@@ -109,7 +107,7 @@ pub async fn send_payment(
         .router
         .send_payment_v2(request)
         .await
-        .map_err(|s| BotError::LndGrpc(s))?
+        .map_err(BotError::LndGrpc)?
         .into_inner();
 
     while let Some(update) = stream.next().await {
@@ -118,10 +116,7 @@ pub async fn send_payment(
                 // Status: 0=UNKNOWN, 1=IN_FLIGHT, 2=SUCCEEDED, 3=FAILED
                 match payment.status {
                     2 => {
-                        tracing::info!(
-                            "Pago SUCCEEDED hash={}",
-                            payment.payment_hash
-                        );
+                        tracing::info!("Pago SUCCEEDED hash={}", payment.payment_hash);
                         return Ok(PaymentResult {
                             payment_hash: payment.payment_hash,
                             preimage: payment.payment_preimage,
@@ -168,8 +163,8 @@ pub async fn send_keysend(
 ) -> BotResult<PaymentResult> {
     use std::collections::HashMap;
 
-    let dest_bytes = hex::decode(dest_pubkey_hex)
-        .map_err(|e| anyhow::anyhow!("Pubkey hex inválido: {}", e))?;
+    let dest_bytes =
+        hex::decode(dest_pubkey_hex).map_err(|e| anyhow::anyhow!("Pubkey hex inválido: {}", e))?;
 
     // Genera preimage aleatorio para el keysend
     let mut preimage = vec![0u8; 32];
@@ -193,7 +188,7 @@ pub async fn send_keysend(
         .router
         .send_payment_v2(request)
         .await
-        .map_err(|s| BotError::LndGrpc(s))?
+        .map_err(BotError::LndGrpc)?
         .into_inner();
 
     while let Some(update) = stream.next().await {

@@ -58,3 +58,18 @@ tonic-build = "0.12"
 opt-level = 3
 lto = true
 codegen-units = 1
+
+[lints.rust]
+# Planned features (keysend, invoice state, escrow variants) are not wired up yet.
+dead_code = "allow"
+# Legacy Telegram Markdown parse mode is intentional; MarkdownV2 would change escaping.
+deprecated = "allow"
+# teloxide BotCommands derive expands to unreachable code.
+unreachable_code = "allow"
+
+[lints.clippy]
+# Generated LND proto code triggers these.
+result_large_err = "allow"
+enum_variant_names = "allow"
+# Generated LND proto docs and teloxide BotCommands derive.
+doc_lazy_continuation = "allow"
